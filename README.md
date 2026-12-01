@@ -12,6 +12,7 @@ The Qt that [ACE Studio](https://acestudio.ai) ships, as a patch series on top o
 | Module | Patch | Why |
 | --- | --- | --- |
 | qtbase | `0001-Keep-macOS-13-working-…` | Qt 6.12 requires macOS 14; ACE Studio still supports macOS 13. |
+| qtbase | `0002-Cocoa-an-application-modal-popup-…` | On macOS, a modal popup shown as a window of its own closes on a press outside it, as on the other platforms. |
 | qtdeclarative | `0001-QQmlJSImporter-don-t-pass-a-reference-…` | Fixes an intermittent `qmlcachegen` crash. |
 | qtdeclarative | `0002-QQuickPopupWindow-close-the-whole-menu-chain-…` | Pressing the title of an open menu bar menu closes it again. |
 | qtwebengine (Chromium) | `0001-Allow-disabling-Blink-scheduler-throttling-…` | Ported from Electron: a page can be told it is shown while hidden. |
