@@ -1,0 +1,434 @@
+From 5c26237db13a121c9188ab93a6c25e8f59910c71 Mon Sep 17 00:00:00 2001
+From: shine5402 <14089306+shine5402@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 17:11:32 +0800
+Subject: [PATCH] QQuickItem: a pointer event reaches an item that came to lie
+ outside its parent
+
+Since Qt 6.11, event delivery skips an item and everything under it when
+the point is outside the item and every event-handling item under it is
+known to lie within its parent (effectivelyClipsEventHandlingChildren()).
+The answer is cached per item, and almost nothing made the cache forget
+it. An item that came to lie outside its parent after the first delivery
+took no pointer events from then on: they went to whatever was under it.
+
+The cache was wrong in these cases:
+- an item moved or resized out of its parent. Its parent's answer was
+  corrected, but the walk up stopped at the first ancestor that still
+  contained its own child, so the grandparent kept its answer;
+- an item added, or moved in from another parent, outside its new parent;
+- an item resized to less than its children;
+- an item outside its parent that began to take pointer events: buttons,
+  hover, touch, a cursor, a pointer handler, a handler's margin;
+- an item that stopped clipping;
+- with nothing changing at all: a child with an item outside it, followed
+  by a sibling with none. The loop took the last child's answer.
+
+Now one function, invalidateEffectiveClip(), forgets a true answer from an
+item up to the root, and each of those changes calls it; the next delivery
+works the answer out again. An answer of false is kept, as before. The
+loop stops at the first child that says no. The walk no longer runs in
+transformChanged(), which visits every item under the one that changed.
+
+Every caller now asks only once it knows the point is outside the item,
+as eventTargetsAppend() already did, so that the check below runs only
+when a subtree is about to be skipped.
+
+QT_QUICK_EFFECTIVE_CLIP=verify computes the answer afresh before a subtree
+is skipped on a cached one, and warns about and corrects a stale one.
+QT_QUICK_EFFECTIVE_CLIP=off skips only under a clipping item, as Qt 6.10
+did.
+
+Upstream: QTBUG-142314, QTBUG-147000.
+SPDX-FileCopyrightText: 2026 Timedomain Inc.
+SPDX-License-Identifier: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+(the license of the qtdeclarative files this patch modifies)
+---
+ src/quick/handlers/qquickpointerhandler.cpp |   3 +
+ src/quick/items/qquickitem.cpp              | 191 +++++++++++++++-----
+ src/quick/items/qquickitem_p.h              |   8 +-
+ src/quick/items/qquickmousearea.cpp         |   7 +-
+ src/quick/items/qquickwindow.cpp            |   4 +-
+ src/quick/util/qquickdeliveryagent.cpp      |   4 +-
+ 6 files changed, 164 insertions(+), 53 deletions(-)
+
+diff --git a/src/quick/handlers/qquickpointerhandler.cpp b/src/quick/handlers/qquickpointerhandler.cpp
+index 27b8f39..707ad37 100644
+--- a/src/quick/handlers/qquickpointerhandler.cpp
++++ b/src/quick/handlers/qquickpointerhandler.cpp
+@@ -107,6 +107,8 @@ void QQuickPointerHandler::setMargin(qreal pointDistanceThreshold)
+         QQuickItemPrivate *itemPriv = QQuickItemPrivate::get(parent);
+         // invalidate the cache: the new max margin may depend on this and other handlers
+         itemPriv->extra.value().biggestPointerHandlerMarginCache = -1;
++        // the item takes pointer events in other bounds now
++        itemPriv->pointerEventHandlingChanged();
+     }
+     emit marginChanged();
+ }
+@@ -212,6 +214,7 @@ void QQuickPointerHandler::setCursorShape(Qt::CursorShape shape)
+         QQuickItemPrivate *itemPriv = QQuickItemPrivate::get(parent);
+         itemPriv->hasCursorHandler = true;
+         itemPriv->setHasCursorInChild(true);
++        itemPriv->pointerEventHandlingChanged();
+     }
+ 
+     emit cursorShapeChanged();
+diff --git a/src/quick/items/qquickitem.cpp b/src/quick/items/qquickitem.cpp
+index eb754d9..09e32ee 100644
+--- a/src/quick/items/qquickitem.cpp
++++ b/src/quick/items/qquickitem.cpp
+@@ -3069,6 +3069,10 @@ void QQuickItemPrivate::addChild(QQuickItem *child)
+     childPrivate->recursiveRefFromEffectItem(extra.value().recursiveEffectRefCount);
+     markSortedChildrenDirty(child);
+     dirty(QQuickItemPrivate::ChildrenChanged);
++    // The child may lie outside this item; with its first child, this item counts for its
++    // ancestors wherever it lies. A child that takes no pointer events changes neither.
++    if (childItems.size() == 1 || childPrivate->mayHandlePointerEventsInSubtree())
++        invalidateEffectiveClip();
+ 
+     itemChange(QQuickItem::ItemChildAddedChange, child);
+ 
+@@ -5570,21 +5574,6 @@ bool QQuickItemPrivate::transformChanged(QQuickItem *transformedItem)
+     if (thisWantsIt && q->clip() && !(dirtyAttributes & QQuickItemPrivate::Clip))
+         dirty(QQuickItemPrivate::Clip);
+ 
+-    // Recheck each parent that so far has had all its children within bounds.
+-    // If this item or any ancestor has moved out of the bounds of its parent,
+-    // consider it to be a rogue from now on, and don't check anymore.
+-    QQuickItemPrivate *itemPriv = this;
+-    while (itemPriv->parentItem) {
+-        auto *parentPriv = QQuickItemPrivate::get(itemPriv->parentItem);
+-        if (parentPriv->eventHandlingChildrenWithinBounds) {
+-            Q_ASSERT(parentPriv->eventHandlingChildrenWithinBoundsSet);
+-            if (itemPriv->parentFullyContains())
+-                break; // child moved, but did not move outside its parent: no change to any parents then
+-            else
+-                parentPriv->eventHandlingChildrenWithinBounds = false; // keep checking further up
+-        }
+-        itemPriv = parentPriv;
+-    }
+     return ret;
+ }
+ 
+@@ -6914,9 +6903,127 @@ bool QQuickItemPrivate::parentFullyContains() const
+     return ret;
+ }
+ 
++namespace {
++enum class EffectiveClipMode { On, Off, Verify };
++
++// QT_QUICK_EFFECTIVE_CLIP=off: only a clipping item's subtree is skipped, as before Qt 6.11.
++// QT_QUICK_EFFECTIVE_CLIP=verify: before a subtree is skipped on a cached answer, the answer
++// is computed afresh; a stale one is reported and corrected.
++EffectiveClipMode effectiveClipMode()
++{
++    static const EffectiveClipMode mode = [] {
++        const QByteArray value = qgetenv("QT_QUICK_EFFECTIVE_CLIP");
++        if (value == "off")
++            return EffectiveClipMode::Off;
++        if (value == "verify")
++            return EffectiveClipMode::Verify;
++        return EffectiveClipMode::On;
++    }();
++    return mode;
++}
++} // namespace
++
++/*! \internal
++    Returns whether this item or anything under it can take a pointer event.
++    An item that cannot, and has no children, may lie outside its parent
++    (shadows and other control-external decorations, for example).
++*/
++bool QQuickItemPrivate::mayHandlePointerEventsInSubtree() const
++{
++    Q_Q(const QQuickItem);
++    return !childItems.isEmpty() || hoverEnabled || subtreeHoverEnabled || touchEnabled ||
++           hasCursor || hasCursorHandler || q->acceptedMouseButtons() || hasPointerHandlers();
++}
++
++/*! \internal
++    Returns whether every item under this one that can take a pointer event
++    lies within its parent's bounds, all the way down, or under an item that clips.
++    With \a useCache, a child's cached answer is taken; without, nothing cached is read.
++*/
++bool QQuickItemPrivate::eventHandlingChildrenAreWithinBounds(bool useCache) const
++{
++    for (const auto *child : childItems) {
++        const auto *childPriv = QQuickItemPrivate::get(child);
++        if (!childPriv->mayHandlePointerEventsInSubtree()) {
++            qCDebug(lcEffClip) << child << "doesn't handle pointer events";
++            continue;
++        }
++        if (!childPriv->parentFullyContains()) {
++            qCDebug(lcEffClip) << "child goes outside: giving up" << child;
++            return false;
++        }
++        if (childPriv->flags & QQuickItem::ItemClipsChildrenToShape)
++            continue;
++        // A child's cached answer is read as it is: only a caller about to skip a subtree
++        // has effectivelyClipsEventHandlingChildren() verify one.
++        const bool childWithin = !useCache ? childPriv->eventHandlingChildrenAreWithinBounds(false)
++                : childPriv->eventHandlingChildrenWithinBoundsSet ? bool(childPriv->eventHandlingChildrenWithinBounds)
++                : childPriv->effectivelyClipsEventHandlingChildren();
++        if (!childWithin) {
++            qCDebug(lcEffClip) << "child has children that go outside: giving up" << child;
++            return false;
++        }
++    }
++    return true;
++}
++
++/*! \internal
++    Forgets that this item and its ancestors have all their event-handling
++    children within bounds: the next delivery works it out again. Called when
++    something an answer was computed from may have changed: a child added, an
++    item that became able to take pointer events, an item that left its parent's
++    bounds, an item resized or no longer clipping.
++
++    An answer of \c false is kept: such an item is not checked again.
++*/
++void QQuickItemPrivate::invalidateEffectiveClip()
++{
++    for (QQuickItemPrivate *itemPriv = this; itemPriv;
++         itemPriv = itemPriv->parentItem ? QQuickItemPrivate::get(itemPriv->parentItem) : nullptr) {
++        if (itemPriv->eventHandlingChildrenWithinBounds) {
++            itemPriv->eventHandlingChildrenWithinBounds = false;
++            itemPriv->eventHandlingChildrenWithinBoundsSet = false;
++        }
++    }
++}
++
++/*! \internal
++    This item moved, was resized or transformed: its children may have left
++    its bounds, and it may have left its parent's.
++*/
++void QQuickItemPrivate::geometryChangedForEffectiveClip(bool sizeChanged)
++{
++    if (sizeChanged && eventHandlingChildrenWithinBounds && !childItems.isEmpty()) {
++        // Goes through the parent too, which then checks this item against its bounds.
++        invalidateEffectiveClip();
++        return;
++    }
++    if (!parentItem)
++        return;
++    auto *parentPriv = QQuickItemPrivate::get(parentItem);
++    if (parentPriv->eventHandlingChildrenWithinBounds && mayHandlePointerEventsInSubtree()
++        && !parentFullyContains()) {
++        parentPriv->invalidateEffectiveClip();
++    }
++}
++
++/*! \internal
++    This item became able to take pointer events, or the bounds it takes them
++    in grew: where it lies now matters to its ancestors.
++*/
++void QQuickItemPrivate::pointerEventHandlingChanged()
++{
++    if (parentItem)
++        QQuickItemPrivate::get(parentItem)->invalidateEffectiveClip();
++}
++
+ /*! \internal
+     Returns whether it's ok to skip pointer event delivery to this item and its children
+     when we can see that none of the QEventPoints fall inside.
++
++    Callers ask only once they know the point is outside the item, so that
++    \c QT_QUICK_EFFECTIVE_CLIP=verify checks an answer only when it is about to
++    skip a subtree.
+ */
+ bool QQuickItemPrivate::effectivelyClipsEventHandlingChildren() const
+ {
+@@ -6926,39 +7033,25 @@ bool QQuickItemPrivate::effectivelyClipsEventHandlingChildren() const
+         qCDebug(lcEffClip) << q << "result: true because clip is true";
+         return true;
+     }
++    const EffectiveClipMode mode = effectiveClipMode();
++    if (mode == EffectiveClipMode::Off)
++        return false;
+     if (!eventHandlingChildrenWithinBoundsSet) {
+-        // start optimistic, then check for outlying children
+-        eventHandlingChildrenWithinBounds = true;
+-        for (const auto *child : childItems) {
+-            const auto *childPriv = QQuickItemPrivate::get(child);
+-            // If the child doesn't handle pointer events and has no children,
+-            // it doesn't matter whether it goes outside its parent
+-            // (shadows and other control-external decorations should be in this category, for example).
+-            if (childPriv->childItems.isEmpty() &&
+-                !(childPriv->hoverEnabled || childPriv->subtreeHoverEnabled || childPriv->touchEnabled ||
+-                  childPriv->hasCursor || childPriv->hasCursorHandler || child->acceptedMouseButtons() ||
+-                  childPriv->hasPointerHandlers())) {
+-                qCDebug(lcEffClip) << child << "doesn't handle pointer events";
+-                continue;
+-            }
+-            if (!childPriv->parentFullyContains()) {
+-                eventHandlingChildrenWithinBounds = false;
+-                qCDebug(lcEffClip) << "child goes outside: giving up" << child;
+-                break; // out of for loop
+-            }
+-            if (!childPriv->eventHandlingChildrenWithinBoundsSet) {
+-                eventHandlingChildrenWithinBounds = childPriv->effectivelyClipsEventHandlingChildren();
+-                if (!eventHandlingChildrenWithinBounds)
+-                    qCDebug(lcEffClip) << "child has children that go outside: giving up" << child;
+-            }
+-        }
++        eventHandlingChildrenWithinBounds = eventHandlingChildrenAreWithinBounds(true);
+ #ifdef QT_BUILD_INTERNAL
+-        if (!eventHandlingChildrenWithinBoundsSet && eventHandlingChildrenWithinBounds)
++        if (eventHandlingChildrenWithinBounds)
+             ++eventHandlingChildrenWithinBounds_counter;
+ #endif
+-        // now we know... but we'll check again if transformChanged() happens
++        // now we know... until invalidateEffectiveClip() is called
+         eventHandlingChildrenWithinBoundsSet = true;
+         qCDebug(lcEffClip) << q << q->clipRect() << "result:" << static_cast<bool>(eventHandlingChildrenWithinBounds);
++    } else if (eventHandlingChildrenWithinBounds && mode == EffectiveClipMode::Verify
++               && !eventHandlingChildrenAreWithinBounds(false)) {
++        qWarning().nospace() << "QQuickItem: stale effective clip on " << q
++                             << ": an item under it that takes pointer events lies outside its parent."
++                             << " Pointer events would have skipped it.";
++        const_cast<QQuickItemPrivate *>(this)->invalidateEffectiveClip();
++        eventHandlingChildrenWithinBoundsSet = true; // and false
+     }
+     return eventHandlingChildrenWithinBounds;
+ }
+@@ -7019,6 +7112,8 @@ void QQuickItemPrivate::dirty(DirtyType type)
+     }
+     if (type & (TransformOrigin | Transform | BasicTransform | Position | Size | Clip))
+         transformChanged(q);
++    if (type & (TransformOrigin | Transform | BasicTransform | Position | Size))
++        geometryChangedForEffectiveClip(type & Size);
+ }
+ 
+ void QQuickItemPrivate::addToDirtyList()
+@@ -7417,8 +7512,11 @@ void QQuickItem::setFlags(Flags flags)
+         }
+     }
+ 
+-    if (int(flags & ItemClipsChildrenToShape) != int(d->flags & ItemClipsChildrenToShape))
++    if (int(flags & ItemClipsChildrenToShape) != int(d->flags & ItemClipsChildrenToShape)) {
+         d->dirty(QQuickItemPrivate::Clip);
++        // No longer clipping, what lies outside this item counts for its ancestors again.
++        d->pointerEventHandlingChanged();
++    }
+ 
+     d->flags = flags;
+ }
+@@ -8349,6 +8447,7 @@ void QQuickItem::setAcceptedMouseButtons(Qt::MouseButtons buttons)
+         d->extra.value().acceptedMouseButtonsWithoutHandlers = buttons;
+         d->extra.value().acceptedMouseButtons = d->extra->pointerHandlers.isEmpty() ? buttons : Qt::AllButtons;
+     }
++    d->pointerEventHandlingChanged();
+ }
+ 
+ /*!
+@@ -8436,6 +8535,7 @@ void QQuickItem::setAcceptHoverEvents(bool enabled)
+     // subtreeHoverEnabled says that a certain tree _may_ want hover events,
+     // but unlike hoverEnabled, won't prevent delivery to siblings.
+     d->setHasHoverInChild(enabled);
++    d->pointerEventHandlingChanged();
+     // The DA needs to resolve which items and handlers should now be hovered or unhovered.
+     // Marking this item dirty ensures that flushFrameSynchronousEvents() will be called from the render loop,
+     // even if this change is not in response to a mouse event and no item has already marked itself dirty.
+@@ -8470,6 +8570,7 @@ void QQuickItem::setAcceptTouchEvents(bool enabled)
+ {
+     Q_D(QQuickItem);
+     d->touchEnabled = enabled;
++    d->pointerEventHandlingChanged();
+ }
+ 
+ void QQuickItemPrivate::setHasCursorInChild(bool hc)
+@@ -8585,6 +8686,7 @@ void QQuickItem::setCursor(const QCursor &cursor)
+     QPointF updateCursorPos;
+     if (!d->hasCursor) {
+         d->hasCursor = true;
++        d->pointerEventHandlingChanged();
+         if (d->window) {
+             QWindow *renderWindow = d->renderWindow();
+             QPointF pos = renderWindow->mapFromGlobal(QGuiApplicationPrivate::lastCursorPosition);
+@@ -9815,6 +9917,9 @@ void QQuickItemPrivate::addPointerHandler(QQuickPointerHandler *h)
+     auto &handlers = extra.value().pointerHandlers;
+     if (!handlers.contains(h))
+         handlers.prepend(h);
++    // With a handler this item takes pointer events, within the handler's margin too.
++    extra.value().biggestPointerHandlerMarginCache = -1;
++    pointerEventHandlingChanged();
+     auto &res = extra.value().resourcesList;
+     if (!res.contains(h)) {
+         res.append(h);
+diff --git a/src/quick/items/qquickitem_p.h b/src/quick/items/qquickitem_p.h
+index bff8181..6433915 100644
+--- a/src/quick/items/qquickitem_p.h
++++ b/src/quick/items/qquickitem_p.h
+@@ -570,7 +570,8 @@ public:
+     // Bit 53
+     // eventHandlingChildrenWithinBounds is true if all children recursively
+     // are known to be within their parents' bounds.
+-    // eventHandlingChildrenWithinBoundsSet is true only when we've checked.
++    // eventHandlingChildrenWithinBoundsSet is true only when we've checked;
++    // invalidateEffectiveClip() forgets a true answer, and a false one is kept.
+     mutable quint32 eventHandlingChildrenWithinBounds:1;
+     mutable quint32 eventHandlingChildrenWithinBoundsSet:1;
+     // Bit 55
+@@ -757,7 +758,12 @@ public:
+     qreal biggestPointerHandlerMargin() const;
+     QRectF eventHandlingBounds(qreal margin = 0) const;
+     bool parentFullyContains() const;
++    bool mayHandlePointerEventsInSubtree() const;
++    bool eventHandlingChildrenAreWithinBounds(bool useCache) const;
+     bool effectivelyClipsEventHandlingChildren() const;
++    void invalidateEffectiveClip();
++    void geometryChangedForEffectiveClip(bool sizeChanged);
++    void pointerEventHandlingChanged();
+ 
+     inline QSGTransformNode *itemNode();
+     inline QSGNode *childContainerNode();
+diff --git a/src/quick/items/qquickmousearea.cpp b/src/quick/items/qquickmousearea.cpp
+index 892b198..735c22e 100644
+--- a/src/quick/items/qquickmousearea.cpp
++++ b/src/quick/items/qquickmousearea.cpp
+@@ -109,11 +109,8 @@ bool QQuickMouseAreaPrivate::propagateHelper(QQuickMouseEvent *ev, QQuickItem *i
+     Q_Q(const QQuickMouseArea);
+     QQuickItemPrivate *itemPrivate = QQuickItemPrivate::get(item);
+ 
+-    if (itemPrivate->effectivelyClipsEventHandlingChildren()) {
+-        QPointF p = item->mapFromScene(sp);
+-        if (!item->contains(p))
+-            return false;
+-    }
++    if (!item->contains(item->mapFromScene(sp)) && itemPrivate->effectivelyClipsEventHandlingChildren())
++        return false;
+ 
+     QList<QQuickItem *> children = itemPrivate->paintOrderChildItems();
+     for (int ii = children.size() - 1; ii >= 0; --ii) {
+diff --git a/src/quick/items/qquickwindow.cpp b/src/quick/items/qquickwindow.cpp
+index 7d19702..0231af2 100644
+--- a/src/quick/items/qquickwindow.cpp
++++ b/src/quick/items/qquickwindow.cpp
+@@ -1937,8 +1937,8 @@ std::pair<QQuickItem*, QQuickPointerHandler*> QQuickWindowPrivate::findCursorIte
+         const QPointF &localPos, const QPointF &scenePos) const
+ {
+     QQuickItemPrivate *itemPrivate = QQuickItemPrivate::get(item);
+-    if (itemPrivate->effectivelyClipsEventHandlingChildren() &&
+-        !itemPrivate->eventHandlingBounds().contains(localPos)) {
++    if (!itemPrivate->eventHandlingBounds().contains(localPos) &&
++        itemPrivate->effectivelyClipsEventHandlingChildren()) {
+ #ifdef QT_BUILD_INTERNAL
+         ++QQuickItemPrivate::effectiveClippingSkips_counter;
+ #endif
+diff --git a/src/quick/util/qquickdeliveryagent.cpp b/src/quick/util/qquickdeliveryagent.cpp
+index 14c58fc..47599e1 100644
+--- a/src/quick/util/qquickdeliveryagent.cpp
++++ b/src/quick/util/qquickdeliveryagent.cpp
+@@ -1252,8 +1252,8 @@ bool QQuickDeliveryAgentPrivate::deliverHoverEventRecursive(QQuickItem *item,
+         // If the child clips, or all children are inside, and scenePos is
+         // outside its rectangular bounds, we can skip this item and all its
+         // children, to save time.
+-        if (childPrivate->effectivelyClipsEventHandlingChildren() &&
+-            !childPrivate->eventHandlingBounds().contains(childLocalPos)) {
++        if (!childPrivate->eventHandlingBounds().contains(childLocalPos) &&
++            childPrivate->effectivelyClipsEventHandlingChildren()) {
+ #ifdef QT_BUILD_INTERNAL
+             ++QQuickItemPrivate::effectiveClippingSkips_counter;
+ #endif
+-- 
+2.56.0
+
