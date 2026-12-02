@@ -1,0 +1,39 @@
+From f547f18c9a80cf0252ec97021e17066d2fe66b70 Mon Sep 17 00:00:00 2001
+From: shine_5402 <shine_5402@live.cn>
+Date: Wed, 2 Dec 2026 14:27:32 +0800
+Subject: [PATCH] Cocoa: apply Qt::NoTitleBarBackgroundHint on x86_64 too
+
+QCocoaWindow::setWindowFlags() assigned `flags & Qt::NoTitleBarBackgroundHint`
+to NSWindow.titlebarAppearsTransparent. The QFlags converts to int,
+0x00800000, and on x86_64 macOS Objective-C's BOOL is signed char, so the
+value was cut to its low byte and the window got NO: the hint did nothing,
+and AppKit drew the title bar's background over a window that asked for
+none. On arm64 BOOL is bool and the same line wrote YES. Qt 6.11's line
+was a real bool, (flags & hint) || (...); 6.12 dropped the second operand.
+
+The flag is now tested with QFlags::testFlag(), which returns bool, so
+both architectures get YES whenever the hint is set.
+
+SPDX-FileCopyrightText: 2026 Timedomain Inc.
+SPDX-License-Identifier: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+(the license of the qtbase files this patch modifies)
+---
+ src/plugins/platforms/cocoa/qcocoawindow.mm | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/plugins/platforms/cocoa/qcocoawindow.mm b/src/plugins/platforms/cocoa/qcocoawindow.mm
+index 2d58104..68e2c03 100644
+--- a/src/plugins/platforms/cocoa/qcocoawindow.mm
++++ b/src/plugins/platforms/cocoa/qcocoawindow.mm
+@@ -868,7 +868,7 @@ void QCocoaWindow::setWindowFlags(Qt::WindowFlags flags)
+     if (m_view.window.ignoresMouseEvents != ignoreMouse)
+         m_view.window.ignoresMouseEvents = ignoreMouse;
+ 
+-    m_view.window.titlebarAppearsTransparent = flags & Qt::NoTitleBarBackgroundHint;
++    m_view.window.titlebarAppearsTransparent = flags.testFlag(Qt::NoTitleBarBackgroundHint);
+ }
+ 
+ // ----------------------- Window state -----------------------
+-- 
+2.56.0
+
