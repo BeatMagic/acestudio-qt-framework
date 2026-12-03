@@ -20,6 +20,7 @@ The Qt that [ACE Studio](https://acestudio.ai) ships, as a patch series on top o
 | qtwebengine (Chromium) | `0001-Allow-disabling-Blink-scheduler-throttling-…` | Ported from Electron: a page can be told it is shown while hidden. |
 | qtwebengine (Chromium) | `0002-Allow-keeping-a-RenderWidgetHost-from-being-hidden` | Ported from Electron: a page's widgets can be kept shown. |
 | qtwebengine | `0003-WebEngineView-a-backgroundThrottling-property` | A hidden page can be kept from being throttled, per view, as Electron's `backgroundThrottling` option does. |
+| qtwebengine | `0004-Show-a-web-view-s-frame-at-the-size-it-was-drawn-…` | While a web view grows, it shows its last frame at the size it was drawn and fills the rest with the page's background, as Chromium does, instead of stale or stretched rows. |
 
 The patches are in `qt/<version>/patches/<module>/` (Qt WebEngine's in `qtwebengine/<version>/patches/`), and each one's message explains the change.
 
