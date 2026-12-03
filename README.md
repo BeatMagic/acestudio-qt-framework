@@ -20,6 +20,9 @@ The Qt that [ACE Studio](https://acestudio.ai) ships, as a patch series on top o
 | qtwebengine (Chromium) | `0001-Allow-disabling-Blink-scheduler-throttling-…` | Ported from Electron: a page can be told it is shown while hidden. |
 | qtwebengine (Chromium) | `0002-Allow-keeping-a-RenderWidgetHost-from-being-hidden` | Ported from Electron: a page's widgets can be kept shown. |
 | qtwebengine | `0003-WebEngineView-a-backgroundThrottling-property` | A hidden page can be kept from being throttled, per view, as Electron's `backgroundThrottling` option does. |
+| qtwebengine | `0004-Show-a-web-view-s-frame-at-the-size-it-was-drawn-…` | While a web view grows, it shows its last frame at the size it was drawn and fills the rest with the page's background, as Chromium does, instead of stale or stretched rows. |
+| qtwebengine (Chromium) | `0005-Show-a-resized-web-view-s-new-content-without-a-dead…` | Adapted from Chromium 150: on macOS too, a resized web view shows the page's new-size frame as soon as it is drawn, as on Windows and Linux. |
+| qtwebengine | `0006-Synchronize-a-web-view-s-visual-properties-once-per-…` | A resized web view synchronizes its size with the page once per step instead of twice. |
 
 The patches are in `qt/<version>/patches/<module>/` (Qt WebEngine's in `qtwebengine/<version>/patches/`), and each one's message explains the change.
 
