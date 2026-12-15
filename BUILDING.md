@@ -102,4 +102,4 @@ Package with `scripts/package-webengine-windows.py --qt <version> --webengine <v
 
 ## Revisions and tags
 
-A build is named `qt-<version>-<target>-<revision>` or `qtwebengine-<version>-<target>-<revision>`. The revision goes up whenever the patch set, the configure options, the module set, or the archives' contents change; rewording this file alone needs no build. Tag the commit a build was made from with its name.
+A build is named `qt-<version>-<target>-<revision>` or `qtwebengine-<version>-qt<qt version>-<target>-<revision>`, as its archives are: a Qt WebEngine build is made against one Qt version, and its revisions count from 1 for each. The revision goes up whenever the patch set, the configure options, the module set, or the archives' contents change; rewording this file alone needs no build. Tag the commit a build was made from with its name.
