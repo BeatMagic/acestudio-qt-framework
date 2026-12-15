@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Timedomain Inc.
 # SPDX-License-Identifier: MIT
-"""Package what scripts/build-webengine-windows.py installed as two archives
+"""Package the Windows Qt WebEngine build (BUILDING.md) as two archives
 that unpack over the Qt archive of the same Qt version:
 
     qtwebengine-<version>-qt<qt version>-windows-msvc2022_64-<revision>.tar.xz
@@ -71,7 +71,7 @@ def main() -> int:
         for config in ("RelWithDebInfo", "Debug"):
             manifest = work / "build" / module / f"install_manifest-{config}.txt"
             if not manifest.is_file():
-                raise SystemExit(f"{manifest} is missing; run build-webengine-windows.py to the end")
+                raise SystemExit(f"{manifest} is missing; install both configurations and keep each manifest (BUILDING.md)")
             for line in manifest.read_text(encoding="utf-8").splitlines():
                 if not line.strip():
                     continue

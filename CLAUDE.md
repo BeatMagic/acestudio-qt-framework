@@ -25,9 +25,11 @@ The README is for a human reading this repository for the first time: one line p
 
 - Every file carries an SPDX header (MIT, `Timedomain Inc.`).
 - The `Sources` workflow runs on every push and PR: it fetches every pinned archive, checks its SHA-256, and applies every patch.
-- The `Windows` workflow is dispatched by hand (Qt version, revision) and returns the archives as artifacts.
+- The `Windows` workflow is dispatched by hand (Qt version, revision) and returns the archives as artifacts. `scripts/actions-build-windows.py` is its build step and is called by nothing else.
 
 ## Builds
+
+`BUILDING.md` is the recipe. Write the build commands for the machine at hand instead of a script; keep the mechanical steps (sources, packaging) in `scripts/`, and change those whenever a build needs it.
 
 The revision goes up whenever the patch set or the build recipe changes; a change to docs alone needs no build. The tag `qt-<version>-<target>-<revision>` marks the commit a build was made from.
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Timedomain Inc.
 # SPDX-License-Identifier: MIT
-"""Build the Windows Qt that ACE Studio ships: the official MSVC 2022 x86_64
-binaries, with each patched module rebuilt from patched source and installed
-over them.
+"""Build the Windows Qt that ACE Studio ships, for the Windows workflow: the
+official MSVC 2022 x86_64 binaries, with each patched module rebuilt from
+patched source and installed over them, as BUILDING.md describes.
 
-    python scripts/build-windows.py --qt 6.12.1 --work C:\\qtw
+    python scripts/actions-build-windows.py --qt 6.12.1 --work C:\\qtw
 
 Run it in an x64 MSVC developer environment (vcvars64) with CMake and Ninja on
 PATH. Keep the work dir short: Qt's paths run deep. It ends with:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Timedomain Inc.
 # SPDX-License-Identifier: MIT
-"""Package a scripts/build-windows.py result as the two archives ACE Studio fetches:
+"""Package the Windows Qt build (BUILDING.md) as the two archives ACE Studio fetches:
 
     qt-<version>-windows-msvc2022_64-<revision>.tar.xz       the libraries and tools
     qt-<version>-windows-msvc2022_64-<revision>-pdb.tar.xz   the PDBs
