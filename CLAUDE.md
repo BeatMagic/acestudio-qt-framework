@@ -31,6 +31,6 @@ The README is for a human reading this repository for the first time: one line p
 
 `BUILDING.md` is the recipe. Write the build commands for the machine at hand instead of a script; keep the mechanical steps (sources, packaging) in `scripts/`, and change those whenever a build needs it.
 
-The revision goes up whenever the patch set or the build recipe changes; a change to docs alone needs no build. The tag `qt-<version>-<target>-<revision>` marks the commit a build was made from.
+The revision goes up whenever the patch set or the build recipe changes; a change to docs alone needs no build. The tag `qt-<version>-<target>-<revision>`, or `qtwebengine-<version>-qt<qt version>-<target>-<revision>`, marks the commit a build was made from.
 
 Commit messages follow Conventional Commits.

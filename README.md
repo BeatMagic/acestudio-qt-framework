@@ -28,7 +28,7 @@ The patches are in `qt/<version>/patches/<module>/` (Qt WebEngine's in `qtwebeng
 
 ## Building
 
-[`BUILDING.md`](BUILDING.md) is the recipe: the sources, the configure options, the module sets and the archives. Fetching and verifying the sources and packaging the archives are scripts in `scripts/`. Each build is tagged `qt-<version>-<target>-<revision>` on the commit it was built from, and a Qt WebEngine build `qtwebengine-<version>-<target>-<revision>`.
+[`BUILDING.md`](BUILDING.md) is the recipe: the sources, the configure options, the module sets and the archives. Fetching and verifying the sources and packaging the archives are scripts in `scripts/`. Each build is tagged `qt-<version>-<target>-<revision>` on the commit it was built from, and a Qt WebEngine build `qtwebengine-<version>-qt<qt version>-<target>-<revision>`.
 
 ## License
 
