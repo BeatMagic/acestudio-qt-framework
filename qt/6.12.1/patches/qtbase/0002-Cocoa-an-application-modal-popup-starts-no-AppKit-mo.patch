@@ -1,0 +1,132 @@
+From 39795f89b7cd71dad9d8b0d5e6fe0789a5a2b279 Mon Sep 17 00:00:00 2001
+From: shine_5402 <shine_5402@live.cn>
+Date: Tue, 1 Dec 2026 15:48:39 +0800
+Subject: [PATCH] Cocoa: an application-modal popup starts no AppKit modal
+ session
+
+An application-modal Qt::Popup window started an AppKit modal session
+when shown. That is what Qt Quick Controls' Popup becomes with
+popupType: Popup.Window and modal: true. During the session AppKit drops
+a mouse press on the application's other windows before it reaches
+-[NSApplication sendEvent:], so the popup never learns of a press
+outside it: it stays open, where on the other platforms the press closes
+it and reaches nothing beneath.
+
+The window stays application modal for Qt, but QCocoaWindow::setVisible
+starts no session for a Qt::Popup window and shows it as it shows a
+non-modal popup. The press then arrives, and QGuiApplication hands it to
+the active popup first, as it does elsewhere. A window opts back in to
+the session with the dynamic property _ace_nativeModalSession.
+
+-[QNSWindow sendEvent:] redirects a mouse event to the view when a popup
+is open and Qt counts the window as blocked, because AppKit does not
+deliver it to a window that a modal session blocks. A window can now be
+blocked for Qt without being blocked by AppKit, which has then delivered
+the event already: the redirect delivered it a second time, and that
+copy reached the window beneath the popup that the first had closed. The
+redirect is now made only for a window AppKit blocks: one outside the
+running modal session, or one with a sheet attached.
+
+SPDX-FileCopyrightText: 2026 Timedomain Inc.
+SPDX-License-Identifier: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+(the license of the qtbase files this patch modifies)
+---
+ src/plugins/platforms/cocoa/qcocoawindow.h  |  1 +
+ src/plugins/platforms/cocoa/qcocoawindow.mm | 24 ++++++++++++++++++++-
+ src/plugins/platforms/cocoa/qnswindow.mm    | 19 +++++++++++++---
+ 3 files changed, 40 insertions(+), 4 deletions(-)
+
+diff --git a/src/plugins/platforms/cocoa/qcocoawindow.h b/src/plugins/platforms/cocoa/qcocoawindow.h
+index 10d228c..1808aa5 100644
+--- a/src/plugins/platforms/cocoa/qcocoawindow.h
++++ b/src/plugins/platforms/cocoa/qcocoawindow.h
+@@ -149,6 +149,7 @@ public:
+ 
+     bool windowShouldClose();
+     bool windowIsPopupType(Qt::WindowType type = Qt::Widget) const;
++    bool skipsNativeModalSession() const;
+ 
+     NSInteger windowLevel(Qt::WindowFlags flags);
+     NSUInteger windowStyleMask(Qt::WindowFlags flags) const;
+diff --git a/src/plugins/platforms/cocoa/qcocoawindow.mm b/src/plugins/platforms/cocoa/qcocoawindow.mm
+index 935645c..2d58104 100644
+--- a/src/plugins/platforms/cocoa/qcocoawindow.mm
++++ b/src/plugins/platforms/cocoa/qcocoawindow.mm
+@@ -551,7 +551,7 @@ void QCocoaWindow::setVisible(bool visible)
+                         [nativeParentWindow beginSheet:m_view.window completionHandler:nil];
+                     else
+                         [nativeParentWindow beginCriticalSheet:m_view.window completionHandler:nil];
+-                } else if (window()->modality() == Qt::ApplicationModal) {
++                } else if (window()->modality() == Qt::ApplicationModal && !skipsNativeModalSession()) {
+                     // Show the window as application modal
+                     eventDispatcher()->beginModalSession(window());
+                 } else if (m_view.window.canBecomeKeyWindow) {
+@@ -1790,6 +1790,28 @@ bool QCocoaWindow::windowIsPopupType(Qt::WindowType type) const
+     return ((type & Qt::Popup) == Qt::Popup);
+ }
+ 
++/*
++    An application-modal Qt::Popup window stays modal for Qt, but starts no
++    AppKit modal session. During a session AppKit drops a mouse press on the
++    application's other windows before it reaches -[NSApplication sendEvent:],
++    so a popup that owns the session never learns of a press outside it, and
++    cannot close on one. Without the session the press arrives, and
++    QGuiApplication hands it to the active popup first, as on the other
++    platforms.
++
++    A window opts back in to the session with the dynamic property
++    _ace_nativeModalSession.
++*/
++bool QCocoaWindow::skipsNativeModalSession() const
++{
++    if (window()->type() != Qt::Popup)
++        return false;
++    if (window()->property("_ace_nativeModalSession").toBool())
++        return false;
++    qCDebug(lcQpaWindow) << "Starting no modal session for popup" << window();
++    return true;
++}
++
+ /*!
+     Checks if the window is the content view of its immediate NSWindow.
+ 
+diff --git a/src/plugins/platforms/cocoa/qnswindow.mm b/src/plugins/platforms/cocoa/qnswindow.mm
+index 8477379..add557b 100644
+--- a/src/plugins/platforms/cocoa/qnswindow.mm
++++ b/src/plugins/platforms/cocoa/qnswindow.mm
+@@ -352,6 +352,13 @@ QT_END_NAMESPACE
+     if (theEvent.type == NSEventTypeLeftMouseDown && mouseEventInFrameStrut)
+         QGuiApplicationPrivate::instance()->closeAllPopups();
+ 
++    // Whether AppKit keeps this event from the window: a modal session the window
++    // is not part of, or a sheet attached to it. Asked before AppKit handles the
++    // event, as handling it may end the session.
++    NSWindow *modalWindow = NSApp.modalWindow;
++    const bool blockedByAppKit = self.attachedSheet
++        || (modalWindow && modalWindow != self && !self.worksWhenModal);
++
+     [super sendEvent:theEvent];
+ 
+     if (!m_platformWindow)
+@@ -363,9 +370,15 @@ QT_END_NAMESPACE
+     // implementation to eat events that shouldn't be delivered anyway.
+     if (qt_mac_isMouseEvent(theEvent) && QGuiApplicationPrivate::instance()->activePopupWindow()
+         && QGuiApplicationPrivate::instance()->isWindowBlocked(m_platformWindow->window(), nullptr)) {
+-        qCDebug(lcQpaWindow) << "Mouse event over modally blocked window" << m_platformWindow->window()
+-                             << "while popup is open - redirecting";
+-        [qnsview_cast(m_platformWindow->view()) handleMouseEvent:theEvent];
++        // An application-modal popup starts no modal session (see
++        // QCocoaWindow::skipsNativeModalSession), so it blocks this window for Qt
++        // only. AppKit has then delivered the event already, and redirecting it
++        // would deliver it a second time.
++        if (blockedByAppKit) {
++            qCDebug(lcQpaWindow) << "Mouse event over modally blocked window" << m_platformWindow->window()
++                                 << "while popup is open - redirecting";
++            [qnsview_cast(m_platformWindow->view()) handleMouseEvent:theEvent];
++        }
+     }
+     if (m_platformWindow->frameStrutEventsEnabled() && mouseEventInFrameStrut)
+         [qnsview_cast(m_platformWindow->view()) handleFrameStrutMouseEvent:theEvent];
+-- 
+2.56.0
+

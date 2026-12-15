@@ -7,7 +7,7 @@ that unpack over the Qt archive of the same Qt version:
     qtwebengine-<version>-qt<qt version>-windows-msvc2022_64-<revision>.tar.xz
     qtwebengine-<version>-qt<qt version>-windows-msvc2022_64-<revision>-pdb.tar.xz
 
-    python scripts/package-webengine-windows.py --qt 6.12.0 --webengine 6.140.0 --revision 1 --work C:\\qtw
+    python scripts/package-webengine-windows.py --qt 6.12.1 --webengine 6.140.0 --revision 1 --work C:\\qtw
 
 The files are those the qtwebchannel and qtwebengine builds installed, every
 configuration (their install_manifest-<config>.txt), laid out as in the Qt

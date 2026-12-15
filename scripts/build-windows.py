@@ -5,7 +5,7 @@
 binaries, with each patched module rebuilt from patched source and installed
 over them.
 
-    python scripts/build-windows.py --qt 6.12.0 --work C:\\qtw
+    python scripts/build-windows.py --qt 6.12.1 --work C:\\qtw
 
 Run it in an x64 MSVC developer environment (vcvars64) with CMake and Ninja on
 PATH. Keep the work dir short: Qt's paths run deep. It ends with:
@@ -63,7 +63,7 @@ def vulkan_include_dir(work: Path) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--qt", required=True, help="Qt version, e.g. 6.12.0")
+    parser.add_argument("--qt", required=True, help="Qt version, e.g. 6.12.1")
     parser.add_argument("--work", required=True, type=Path)
     args = parser.parse_args()
     work = args.work.resolve()

@@ -12,9 +12,9 @@ Qt WebEngine is released apart from Qt, with its own version: its archive is
 pinned in qtwebengine/<version>/SHA256SUMS and its patches are in
 qtwebengine/<version>/patches/.
 
-    python3 scripts/prepare-sources.py --qt 6.12.0 --out src qtbase qtdeclarative
-    python3 scripts/prepare-sources.py --qt 6.12.0 --out src --all
-    python3 scripts/prepare-sources.py --qt 6.12.0 --out src qtwebchannel --qtwebengine 6.140.0
+    python3 scripts/prepare-sources.py --qt 6.12.1 --out src qtbase qtdeclarative
+    python3 scripts/prepare-sources.py --qt 6.12.1 --out src --all
+    python3 scripts/prepare-sources.py --qt 6.12.1 --out src qtwebchannel --qtwebengine 6.140.0
 
 Each module lands in <out>/<module> with its patches applied. A module already
 there is left alone, so delete <out> to start over. Stdlib only; honors
@@ -90,7 +90,7 @@ def prepare(module: str, version: str, pins: Path, patches: Path, url_dir: str, 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--qt", help="Qt version, e.g. 6.12.0; needed for Qt's own modules.")
+    parser.add_argument("--qt", help="Qt version, e.g. 6.12.1; needed for Qt's own modules.")
     parser.add_argument("--out", required=True, type=Path, help="Directory the modules land in.")
     parser.add_argument("--all", action="store_true", help="Every module pinned for this version.")
     parser.add_argument("--mirror", default=os.environ.get("QT_SOURCE_MIRROR", DEFAULT_MIRROR),
