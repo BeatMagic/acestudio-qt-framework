@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 Timedomain Inc.
 # SPDX-License-Identifier: MIT
-# Packages what scripts/build-webengine-macos.sh installed as two archives that
+# Packages what the macOS Qt WebEngine build (BUILDING.md) installed as two archives that
 # unpack over the Qt archive of the same Qt version:
 #
 #   qtwebengine-<webengine version>-qt<qt version>-macos13-<revision>-universal.tar.xz

@@ -28,38 +28,8 @@ The patches are in `qt/<version>/patches/<module>/` (Qt WebEngine's in `qtwebeng
 
 ## Building
 
-`scripts/prepare-sources.py` fetches the official sources, checks them against `qt/<version>/SHA256SUMS`, and applies the patches. The build scripts call it.
-
-macOS (universal, macOS 13 deployment target), with Xcode, CMake and Ninja:
-
-```sh
-OPENSSL_ROOT_DIR=/path/to/openssl3 scripts/build-macos.sh 6.12.1 <work>
-scripts/package-macos.sh 6.12.1 <revision> <work>
-```
-
-Windows (the official MSVC 2022 binaries, with the patched modules rebuilt over them), in an x64 MSVC developer prompt with CMake and Ninja:
-
-```bat
-python scripts\build-windows.py --qt 6.12.1 --work C:\qtw
-python scripts\package-windows.py --qt 6.12.1 --revision <revision> --work C:\qtw
-```
-
-Qt WebEngine (with Qt WebChannel) is built on top of that Qt and packaged on its own, to unpack over the Qt archive. It is built with the proprietary codecs (H.264 and AAC through Chromium's FFmpeg). macOS:
-
-```sh
-PYTHON3=/path/to/python-with-html5lib scripts/build-webengine-macos.sh 6.12.1 6.140.0 <work>
-scripts/package-webengine-macos.sh 6.12.1 6.140.0 <revision> <work>
-```
-
-Windows, after `build-windows.py` with the same work dir, in an x64 MSVC developer prompt with Node.js, gperf and win_flex_bison on PATH, and a Python with html5lib. Both of the Qt's configurations, Debug and RelWithDebInfo, are built. Package the Qt with `package-windows.py` first: WebEngine installs into the same prefix. On a Windows whose display language isn't English, Visual Studio's English language pack must be installed:
-
-```bat
-python scripts\build-webengine-windows.py --qt 6.12.1 --webengine 6.140.0 --work C:\qtw
-python scripts\package-webengine-windows.py --qt 6.12.1 --webengine 6.140.0 --revision <revision> --work C:\qtw
-```
-
-Each build is tagged `qt-<version>-<target>-<revision>` on the commit it was built from, and a Qt WebEngine build `qtwebengine-<version>-<target>-<revision>`.
+[`BUILDING.md`](BUILDING.md) is the recipe: the sources, the configure options, the module sets and the archives. Fetching and verifying the sources and packaging the archives are scripts in `scripts/`. Each build is tagged `qt-<version>-<target>-<revision>` on the commit it was built from, and a Qt WebEngine build `qtwebengine-<version>-<target>-<revision>`.
 
 ## License
 
-The scripts are MIT. Each patch is under the license of the Qt files it modifies, as its message states. The license texts are in `LICENSES/`.
+The recipe and the scripts are MIT. Each patch is under the license of the Qt files it modifies, as its message states. The license texts are in `LICENSES/`.

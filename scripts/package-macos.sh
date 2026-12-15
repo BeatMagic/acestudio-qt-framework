@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 Timedomain Inc.
 # SPDX-License-Identifier: MIT
-# Packages a scripts/build-macos.sh install as the two archives ACE Studio fetches:
+# Packages the macOS Qt install (BUILDING.md) as the two archives ACE Studio fetches:
 #
 #   qt-<version>-macos13-<revision>-universal.tar.xz        the libraries and tools
 #   qt-<version>-macos13-<revision>-universal-dsym.tar.xz   the dSYM bundles

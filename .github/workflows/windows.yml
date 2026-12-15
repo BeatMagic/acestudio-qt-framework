@@ -43,7 +43,7 @@ jobs:
           ninja --version
           Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='FreeGB';e={[int]($_.Free/1GB)}}
       - name: Build
-        run: python -I scripts/build-windows.py --qt ${{ inputs.qt }} --work ${{ env.WORK }}
+        run: python -I scripts/actions-build-windows.py --qt ${{ inputs.qt }} --work ${{ env.WORK }}
       - name: Package
         run: python -I scripts/package-windows.py --qt ${{ inputs.qt }} --revision ${{ inputs.revision }} --work ${{ env.WORK }}
       - name: Disk left
