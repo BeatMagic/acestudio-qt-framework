@@ -6,7 +6,7 @@
     qt-<version>-windows-msvc2022_64-<revision>.tar.xz       the libraries and tools
     qt-<version>-windows-msvc2022_64-<revision>-pdb.tar.xz   the PDBs
 
-    python scripts/package-windows.py --qt 6.12.0 --revision 1 --work C:\\qtw
+    python scripts/package-windows.py --qt 6.12.1 --revision 1 --work C:\\qtw
 
 Each archive holds one top-level directory. The PDB archive mirrors the
 prefix's layout, so each PDB unpacks beside the binary it belongs to. Archives

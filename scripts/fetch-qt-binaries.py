@@ -7,7 +7,7 @@ The archives come from Qt's online installer repository on download.qt.io, each
 verified against the SHA-1 Qt publishes beside it: the modules ACE Studio
 ships, built with MSVC 2022 for x86_64, in two trees.
 
-    python3 scripts/fetch-qt-binaries.py --qt 6.12.0 --out work
+    python3 scripts/fetch-qt-binaries.py --qt 6.12.1 --out work
 
     work/prefix   the libraries and tools, as the installer lays them out
     work/pdb      the debug symbols (PDBs), in the same layout
@@ -42,7 +42,7 @@ def fetch(url: str) -> bytes:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--qt", required=True, help="Qt version, e.g. 6.12.0")
+    parser.add_argument("--qt", required=True, help="Qt version, e.g. 6.12.1")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
 

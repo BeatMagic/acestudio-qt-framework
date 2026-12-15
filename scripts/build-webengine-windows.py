@@ -6,7 +6,7 @@ scripts/build-windows.py built. Same configuration as that Qt, plus the
 proprietary codecs (Chromium's FFmpeg with H.264 and AAC); Qt PDF and the
 Widgets API are left out.
 
-    python scripts/build-webengine-windows.py --qt 6.12.0 --webengine 6.140.0 --work C:\\qtw
+    python scripts/build-webengine-windows.py --qt 6.12.1 --webengine 6.140.0 --work C:\\qtw
 
 Run it in an x64 MSVC developer environment (vcvars64) with CMake and Ninja on
 PATH, after build-windows.py with the same --work: it builds against
@@ -52,7 +52,7 @@ def require_tools() -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--qt", required=True, help="Qt version, e.g. 6.12.0")
+    parser.add_argument("--qt", required=True, help="Qt version, e.g. 6.12.1")
     parser.add_argument("--webengine", required=True, help="Qt WebEngine version, e.g. 6.140.0")
     parser.add_argument("--work", required=True, type=Path)
     args = parser.parse_args()
