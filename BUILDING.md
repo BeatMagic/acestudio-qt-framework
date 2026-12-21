@@ -67,7 +67,20 @@ MSVC 2022, x64, in an x64 developer environment (vcvars64) with CMake and Ninja.
 The official binaries, with each patched module rebuilt from patched source and installed over them. The Windows workflow does all of this on GitHub Actions (`scripts/actions-build-windows.py`).
 
 1. `scripts/fetch-qt-binaries.py --qt <version> --out <work>` lays out the official binaries in `<work>/prefix` and their PDBs in `<work>/pdb`.
-2. Rebuild each module that has a patch directory, except qtbase (its patches touch only macOS), with Khronos' `Vulkan-Headers` at tag `vulkan-sdk-1.4.363.0` (SHA-256 `4a078be12bef21cfebc09d878b77a63cff9d68f899254a0b00d0e37ef73e7f7e`), since the official qtbase is built with Vulkan:
+2. Use Khronos' `Vulkan-Headers` at tag `vulkan-sdk-1.4.363.0` (SHA-256 `4a078be12bef21cfebc09d878b77a63cff9d68f899254a0b00d0e37ef73e7f7e`), since the official qtbase is built with Vulkan.
+3. For Qt 6.12.1, prepare fresh patched qtbase sources. From a separate qtbase build directory run:
+
+   ```bat
+   <work>\src\qtbase\configure.bat -prefix <work>\prefix -opensource -confirm-license ^
+       -debug-and-release -force-debug-info -opengl dynamic -vulkan -nomake examples -nomake tests ^
+       -- -DVulkan_INCLUDE_DIR=<Vulkan-Headers>\include
+   set "PATH=%CD%\bin;%PATH%"
+   cmake --build . --config RelWithDebInfo --target Gui QWindowsIntegrationPlugin
+   cmake --build . --config Debug --target Gui QWindowsIntegrationPlugin
+   ```
+
+   Copy both configurations of `bin/Qt6Gui.dll`, `lib/Qt6Gui.lib` and `plugins/platforms/qwindows.dll`, plus each DLL's PDB, from the build tree to the same paths under the prefix (Debug adds a `d` to each stem). Copy qtbase's `src/gui/rhi/qdxgivsyncservice_p.h` to `include/QtGui/6.12.1/QtGui/private/` under the prefix. Leave the rest of the official qtbase installed. Qt 6.12.0 has only macOS qtbase patches and skips this step.
+4. Rebuild each remaining module with a patch directory from freshly patched sources:
 
    ```bat
    <work>\prefix\bin\qt-configure-module.bat <work>\src\<module> -- -G "Ninja Multi-Config" ^
@@ -76,7 +89,7 @@ The official binaries, with each patched module rebuilt from patched source and 
    ```
 
    Build, then install both configurations (`--config RelWithDebInfo`, then `--config Debug`).
-3. Move every `*.pdb` from the prefix into `<work>/pdb`, at the same relative path, replacing the official ones.
+5. Move every `*.pdb` from the prefix into `<work>/pdb`, at the same relative path, replacing the official ones.
 
 Package with `scripts/package-windows.py --qt <version> --revision <revision> --work <work>`.
 
