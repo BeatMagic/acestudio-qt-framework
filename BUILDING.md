@@ -74,6 +74,7 @@ The official binaries, with each patched module rebuilt from patched source and 
    <work>\src\qtbase\configure.bat -prefix <work>\prefix -opensource -confirm-license ^
        -debug-and-release -force-debug-info -opengl dynamic -vulkan -nomake examples -nomake tests ^
        -- -DVulkan_INCLUDE_DIR=<Vulkan-Headers>\include
+   set "PATH=%CD%\bin;%PATH%"
    cmake --build . --config RelWithDebInfo --target Gui QWindowsIntegrationPlugin
    cmake --build . --config Debug --target Gui QWindowsIntegrationPlugin
    ```

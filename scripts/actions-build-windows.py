@@ -42,9 +42,9 @@ VULKAN_HEADERS = (
 )
 
 
-def run(cmd, cwd=None):
+def run(cmd, cwd=None, env=None):
     print("+", " ".join(str(c) for c in cmd), flush=True)
-    subprocess.run([str(c) for c in cmd], cwd=cwd, check=True)
+    subprocess.run([str(c) for c in cmd], cwd=cwd, env=env, check=True)
 
 
 def vulkan_include_dir(work: Path) -> Path:
@@ -77,9 +77,12 @@ def rebuild_windows_gui(work: Path, version: str, vulkan: Path) -> None:
          "-debug-and-release", "-force-debug-info", "-opengl", "dynamic", "-vulkan",
          "-nomake", "examples", "-nomake", "tests", "--", f"-DVulkan_INCLUDE_DIR={vulkan}"],
         cwd=build)
+    # Debug tools such as bin/Debug/qvkgen.exe need bin/Qt6Cored.dll.
+    env = os.environ.copy()
+    env["PATH"] = str(build / "bin") + os.pathsep + env["PATH"]
     for config, suffix in (("RelWithDebInfo", ""), ("Debug", "d")):
         run(["cmake", "--build", ".", "--config", config, "--target", "Gui",
-             "QWindowsIntegrationPlugin"], cwd=build)
+             "QWindowsIntegrationPlugin"], cwd=build, env=env)
         for rel in (f"bin/Qt6Gui{suffix}.dll", f"bin/Qt6Gui{suffix}.pdb", f"lib/Qt6Gui{suffix}.lib",
                     f"plugins/platforms/qwindows{suffix}.dll", f"plugins/platforms/qwindows{suffix}.pdb"):
             shutil.copy2(build / rel, prefix / rel)
