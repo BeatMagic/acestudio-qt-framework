@@ -18,14 +18,14 @@ PATH. Keep the work dir short: Qt's paths run deep. It ends with:
     <work>/prefix   the Qt, PDBs moved out
     <work>/pdb      every PDB, in the prefix's layout
 
-The rebuild matches the official configuration, which qt-configure-module
-inherits from the installed qtbase (debug-and-release as RelWithDebInfo and
-Debug, debug info forced on); the generator is Ninja Multi-Config, as Qt's.
+Configure qtbase separately. Other modules inherit the installed configuration
+via qt-configure-module. Both use Ninja Multi-Config with RelWithDebInfo and Debug.
 """
 
 import argparse
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -66,6 +66,29 @@ def vulkan_include_dir(work: Path) -> Path:
     return dest / "include"
 
 
+def rebuild_windows_gui(work: Path, version: str, vulkan: Path) -> None:
+    # The DXGI service lives in Gui and its callback runs in the Windows plugin.
+    # Keep the rest of the official qtbase, including its TLS backends.
+    source = work / "src" / "qtbase"
+    build = work / "build" / "qtbase"
+    prefix = work / "prefix"
+    build.mkdir(parents=True, exist_ok=True)
+    run([source / "configure.bat", "-prefix", prefix, "-opensource", "-confirm-license",
+         "-debug-and-release", "-force-debug-info", "-opengl", "dynamic", "-vulkan",
+         "-nomake", "examples", "-nomake", "tests", "--", f"-DVulkan_INCLUDE_DIR={vulkan}"],
+        cwd=build)
+    for config, suffix in (("RelWithDebInfo", ""), ("Debug", "d")):
+        run(["cmake", "--build", ".", "--config", config, "--target", "Gui",
+             "QWindowsIntegrationPlugin"], cwd=build)
+        for rel in (f"bin/Qt6Gui{suffix}.dll", f"bin/Qt6Gui{suffix}.pdb", f"lib/Qt6Gui{suffix}.lib",
+                    f"plugins/platforms/qwindows{suffix}.dll", f"plugins/platforms/qwindows{suffix}.pdb"):
+            shutil.copy2(build / rel, prefix / rel)
+
+    # refAdapter gained a parameter. Ship its declaration with the import library.
+    shutil.copy2(source / "src/gui/rhi/qdxgivsyncservice_p.h",
+                 prefix / "include/QtGui" / version / "QtGui/private/qdxgivsyncservice_p.h")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--qt", required=True, help="Qt version, e.g. 6.12.1")
@@ -78,11 +101,14 @@ def main() -> int:
         run([sys.executable, "-I", ROOT / "scripts" / "fetch-qt-binaries.py", "--qt", args.qt, "--out", work])
 
     modules = sorted(p.name for p in (ROOT / "qt" / args.qt / "patches").iterdir()
-                     if p.is_dir() and p.name != "qtbase")
+                     if p.is_dir() and (p.name != "qtbase" or args.qt == "6.12.1"))
     run([sys.executable, "-I", ROOT / "scripts" / "prepare-sources.py", "--qt", args.qt,
          "--out", work / "src", *modules])
 
     vulkan = vulkan_include_dir(work)
+    if "qtbase" in modules:
+        rebuild_windows_gui(work, args.qt, vulkan)
+        modules.remove("qtbase")
     for module in modules:
         build = work / "build" / module
         build.mkdir(parents=True, exist_ok=True)

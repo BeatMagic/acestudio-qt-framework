@@ -1,0 +1,101 @@
+From 29ac630a13ba6b364593527748b6172430904fce Mon Sep 17 00:00:00 2001
+From: Ulf Hermann <ulf.hermann@qt.io>
+Date: Thu, 26 Nov 2026 15:18:24 +0000
+Subject: [PATCH] QtQml: Don't ask self-references for their CU in AOT
+ validation
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+When searching the dependencies of a compilation unit for an import,
+the validator asked every resolved type reference for its compilation
+unit. Self-references, such as inline components of the document
+itself, don't hold one and assert when asked. We don't need to search
+self-references for imports. They share the imports of their parent
+document.
+
+Amends commit f167aa0677405fd02daea8cde8acd83b99b63d44
+
+Fixes: QTBUG-152261
+Change-Id: I8cc33772b885351a6c75f2e578e47636b9a5add7
+Reviewed-by: Sami Shalayel <sami.shalayel@qt.io>
+Reviewed-by: Olivier De Cannière <olivier.decanniere@qt.io>
+Reviewed-by: Nicolas Fella <nicolas.fella@kdab.com>
+(cherry picked from commit c356061a402e01a44fad89e8a342bae8e6e21730)
+Reviewed-by: Qt Cherry-pick Bot <cherrypick_bot@qt-project.org>
+
+Backported from https://github.com/qt/qtdeclarative/commit/29ac630a13ba6b364593527748b6172430904fce
+on Qt's 6.12 branch, including the upstream regression tests.
+The test sources are GPL-3.0-only and their CMake files are BSD-3-Clause.
+
+SPDX-FileCopyrightText: 2019, 2026 The Qt Company Ltd.
+SPDX-FileCopyrightText: 2026 Timedomain Inc.
+SPDX-License-Identifier: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+(the license of the qtdeclarative library files this patch modifies)
+---
+ src/qml/qml/qqml.cpp                                |  5 +++++
+ .../auto/qml/qmlnoresourcetargetpath/CMakeLists.txt |  1 +
+ .../qmlnoresourcetargetpath/NtpSelfReference.qml    | 13 +++++++++++++
+ .../tst_qmlnoresourcetargetpath.cpp                 |  1 +
+ 4 files changed, 20 insertions(+)
+ create mode 100644 tests/auto/qml/qmlnoresourcetargetpath/NtpSelfReference.qml
+
+diff --git a/src/qml/qml/qqml.cpp b/src/qml/qml/qqml.cpp
+index 1b52ae12f11..fc4f8781aa1 100644
+--- a/src/qml/qml/qqml.cpp
++++ b/src/qml/qml/qqml.cpp
+@@ -3454,6 +3454,11 @@ const QQmlImportInstance *Validator::findImport(const QString &module, QTypeRevi
+         }
+ 
+         for (const QV4::ResolvedTypeReference *ref : cu->resolvedTypes) {
++            // Self-references (e.g. inline components of this very document) hold no compilation
++            // unit. They also don't have any separate imports, though.
++            if (ref->isSelfReference())
++                continue;
++
+             const QV4::CompiledData::CompilationUnit *dependency = ref->compilationUnit().data();
+             if (dependency && !seen.contains(dependency)) {
+                 seen.insert(dependency);
+diff --git a/tests/auto/qml/qmlnoresourcetargetpath/CMakeLists.txt b/tests/auto/qml/qmlnoresourcetargetpath/CMakeLists.txt
+index d5955e458f2..e646db8f1aa 100644
+--- a/tests/auto/qml/qmlnoresourcetargetpath/CMakeLists.txt
++++ b/tests/auto/qml/qmlnoresourcetargetpath/CMakeLists.txt
+@@ -36,6 +36,7 @@ qt_add_qml_module(tst_qmlnoresourcetargetpath
+         NtpShiftingHolder.qml
+         NtpShiftingIndirect.qml
+         NtpThing.qml
++        NtpSelfReference.qml
+         NtpUnimported.qml
+     NO_LINT
+     __QT_INTERNAL_NO_GENERATE_QMLLS_BUILD_INI
+diff --git a/tests/auto/qml/qmlnoresourcetargetpath/NtpSelfReference.qml b/tests/auto/qml/qmlnoresourcetargetpath/NtpSelfReference.qml
+new file mode 100644
+index 00000000000..bc75120c723
+--- /dev/null
++++ b/tests/auto/qml/qmlnoresourcetargetpath/NtpSelfReference.qml
+@@ -0,0 +1,13 @@
++pragma Strict
++import QtQml
++
++QtObject {
++    // The inline component makes the document refer to itself.
++    component Inner: QtObject {}
++
++    final property NtpLateHolder holder: NtpLateHolder {}
++    final property Inner inner: Inner {}
++    property real lateLife: holder.late.life
++
++    function poke(): void { holder.late.life = 1 }
++}
+diff --git a/tests/auto/qml/qmlnoresourcetargetpath/tst_qmlnoresourcetargetpath.cpp b/tests/auto/qml/qmlnoresourcetargetpath/tst_qmlnoresourcetargetpath.cpp
+index cf41d7d2790..d1e94ad9255 100644
+--- a/tests/auto/qml/qmlnoresourcetargetpath/tst_qmlnoresourcetargetpath.cpp
++++ b/tests/auto/qml/qmlnoresourcetargetpath/tst_qmlnoresourcetargetpath.cpp
+@@ -39,6 +39,7 @@ void tst_QmlNoResourceTargetPath::aotLookupValidation_data()
+     QTest::newRow("shifting2") << QUrl(u"qrc:/NtpShifting2.qml"_s) << "shiftingLife"_ba;
+     QTest::newRow("shiftingIndirect")
+             << QUrl(u"qrc:/NtpShiftingIndirect.qml"_s) << "shiftingLife"_ba;
++    QTest::newRow("selfReference") << QUrl(u"qrc:/NtpSelfReference.qml"_s) << "lateLife"_ba;
+     QTest::newRow("unimported") << QUrl(u"qrc:/NtpUnimported.qml"_s) << "lateLife"_ba;
+ }
+ 
