@@ -25,7 +25,7 @@ The README is for a human reading this repository for the first time: one line p
 
 - Every file carries an SPDX header (MIT, `Timedomain Inc.`).
 - The `Sources` workflow runs on every push and PR: it fetches every pinned archive, checks its SHA-256, and applies every patch.
-- The `Windows` workflow is dispatched by hand (Qt version, revision) and returns the archives as artifacts. `scripts/actions-build-windows.py` is its build step and should not be used by builds on dev's machine.
+- The `Windows` workflow makes the Windows Qt archives we ship: dispatched by hand (Qt version, revision), it returns them as artifacts. An agent dispatches it only when the user explicitly asks for it. `scripts/actions-build-windows.py` is its build step and should not be used by builds on dev's machine.
 
 ## Builds
 
