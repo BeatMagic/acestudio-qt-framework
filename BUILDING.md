@@ -68,18 +68,21 @@ The official binaries, with each patched module rebuilt from patched source and 
 
 1. `scripts/fetch-qt-binaries.py --qt <version> --out <work>` lays out the official binaries in `<work>/prefix` and their PDBs in `<work>/pdb`.
 2. Use Khronos' `Vulkan-Headers` at tag `vulkan-sdk-1.4.363.0` (SHA-256 `4a078be12bef21cfebc09d878b77a63cff9d68f899254a0b00d0e37ef73e7f7e`), since the official qtbase is built with Vulkan.
-3. For Qt 6.12.1, prepare fresh patched qtbase sources. From a separate qtbase build directory run:
+3. For Qt 6.12.1, rebuild Qt Gui, Qt Network and the Windows platform plugin from freshly patched qtbase sources. Qt Network needs OpenSSL 3 headers to come out with the official one's features: use the `openssl_3.0.16_prebuild_x64.7z` Qt's installer offers (`tools_opensslv3_x64` on download.qt.io, SHA-256 `c0185c2be6b23b53568dbc70a8ea33f1f27e5cd4afa0f5ada57a3b829f55acb8`). From a separate qtbase build directory run:
 
    ```bat
    <work>\src\qtbase\configure.bat -prefix <work>\prefix -opensource -confirm-license ^
-       -debug-and-release -force-debug-info -opengl dynamic -vulkan -nomake examples -nomake tests ^
-       -- -DVulkan_INCLUDE_DIR=<Vulkan-Headers>\include
+       -debug-and-release -force-debug-info -opengl dynamic -vulkan -openssl-runtime ^
+       -nomake examples -nomake tests ^
+       -- -DVulkan_INCLUDE_DIR=<Vulkan-Headers>\include -DOPENSSL_ROOT_DIR=<OpenSSL>\Win_x64
    set "PATH=%CD%\bin;%PATH%"
-   cmake --build . --config RelWithDebInfo --target Gui QWindowsIntegrationPlugin
-   cmake --build . --config Debug --target Gui QWindowsIntegrationPlugin
+   cmake --build . --config RelWithDebInfo --target Gui Network QWindowsIntegrationPlugin
+   cmake --build . --config Debug --target Gui Network QWindowsIntegrationPlugin
    ```
 
-   Copy both configurations of `bin/Qt6Gui.dll`, `lib/Qt6Gui.lib` and `plugins/platforms/qwindows.dll`, plus each DLL's PDB, from the build tree to the same paths under the prefix (Debug adds a `d` to each stem). Copy qtbase's `src/gui/rhi/qdxgivsyncservice_p.h` to `include/QtGui/6.12.1/QtGui/private/` under the prefix. Leave the rest of the official qtbase installed. Qt 6.12.0 has only macOS qtbase patches and skips this step.
+   Configure writes `qtnetwork-config.h` and `qtnetwork-config_p.h` to the build's `src/network`. They must define the same features as the prefix's `include/QtNetwork/qtnetwork-config.h` and `include/QtNetwork/6.12.1/QtNetwork/private/qtnetwork-config_p.h`; if they differ, the configure line or a dependency is off, and the rebuilt Qt Network would lack API the official one has.
+
+   Copy both configurations of `bin/Qt6Gui.dll`, `lib/Qt6Gui.lib`, `bin/Qt6Network.dll`, `lib/Qt6Network.lib` and `plugins/platforms/qwindows.dll`, plus each DLL's PDB, from the build tree to the same paths under the prefix (Debug adds a `d` to each stem). Copy the private headers the patches change, qtbase's `src/gui/rhi/qdxgivsyncservice_p.h`, `src/gui/text/qfontengine_p.h`, `src/gui/text/freetype/qfontengine_ft_p.h` and `src/gui/text/windows/qwindowsfontenginedirectwrite_p.h`, to `include/QtGui/6.12.1/QtGui/private/` under the prefix. Leave the rest of the official qtbase installed. Qt 6.12.0 has only macOS qtbase patches and skips this step.
 4. Rebuild each remaining module with a patch directory from freshly patched sources:
 
    ```bat

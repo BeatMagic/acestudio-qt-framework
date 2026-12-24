@@ -1,0 +1,63 @@
+From ad5cccedbc50b873817bcad553de174c24ad95ff Mon Sep 17 00:00:00 2001
+From: shine5402 <14089306+shine5402@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 13:38:33 +0800
+Subject: [PATCH] Show a resized web view's new content without a deadline on
+ macOS
+
+When a renderer that has already been shown is resized, DelegatedFrameHost
+embeds the new surface with a 0-frame deadline on Windows and Linux: the
+view keeps showing the last frame, and the new-size one replaces it as
+soon as the renderer submits it. Those platforms' Chrome cannot block a
+window resize on surface synchronization, so waiting would only delay the
+content. On macOS the default deadline (4 frames) applies instead: there
+Chrome can hold a window's resize until the new-size frame arrives.
+
+Qt WebEngine never blocks a resize on surface synchronization, on macOS
+either: its view is resized by Qt, which does not wait for Chromium. Under
+Qt, the macOS deadline only holds the page's content a few frames behind
+its view while the view is resized, and the view meanwhile shows the
+last frame at the size it was drawn. Take the Windows and Linux branch on
+macOS too, as Chromium 150 does for in-process windows (it routes the
+choice through DelegatedFrameHostClient::GetResizeDeadlinePolicy(), which
+is left out here). Like the existing branch, it applies only to a resize
+of an already-sized view, and an explicit infinite deadline still blocks.
+
+Adapted from Chromium 150's content/browser/renderer_host/
+delegated_frame_host.cc. Windows and Linux are unchanged.
+SPDX-FileCopyrightText: The Chromium Authors
+SPDX-FileCopyrightText: 2026 Timedomain Inc.
+SPDX-License-Identifier: BSD-3-Clause
+(the license of the Chromium files this patch modifies)
+---
+ .../browser/renderer_host/delegated_frame_host.cc  | 14 ++++++++------
+ 1 file changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/src/3rdparty/chromium/content/browser/renderer_host/delegated_frame_host.cc b/src/3rdparty/chromium/content/browser/renderer_host/delegated_frame_host.cc
+index 369ff1f..6a6313a 100644
+--- a/src/3rdparty/chromium/content/browser/renderer_host/delegated_frame_host.cc
++++ b/src/3rdparty/chromium/content/browser/renderer_host/delegated_frame_host.cc
+@@ -334,13 +334,15 @@ void DelegatedFrameHost::EmbedSurface(
+ 
+   if (!primary_surface_id ||
+       primary_surface_id->local_surface_id() != local_surface_id_) {
+-#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX)
+-    // On Windows and Linux, we would like to produce new content as soon as
+-    // possible or the OS will create an additional black gutter. Until we can
+-    // block resize on surface synchronization on these platforms, we will not
+-    // block UI on the top-level renderer. The exception to this is if we're
+-    // using an infinite deadline, in which case we should respect the
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC)
++    // On Windows, Linux and macOS, we would like to produce new content as
++    // soon as possible or the OS will create an additional black gutter. Until
++    // we can block resize on surface synchronization on these platforms, we
++    // will not block UI on the top-level renderer. The exception to this is if
++    // we're using an infinite deadline, in which case we should respect the
+     // specified deadline and block UI since that's what was requested.
++    // Qt WebEngine never blocks a resize on surface synchronization, on macOS
++    // either, so a deadline there would only hold the content back.
+     if (deadline_policy.policy_type() !=
+             cc::DeadlinePolicy::kUseInfiniteDeadline &&
+         !current_frame_size_in_dip_.IsEmpty() &&
+-- 
+2.56.0
+
