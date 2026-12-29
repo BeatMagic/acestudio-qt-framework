@@ -1,0 +1,233 @@
+From aa77ea6d195052b2392df6bde56cd0d843d1954c Mon Sep 17 00:00:00 2001
+From: shine5402 <14089306+shine5402@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 13:01:48 +0800
+Subject: [PATCH] Show a web view's frame at the size it was drawn while the
+ view grows
+
+While a WebEngineView grows, Qt Quick draws the view at its new size
+before Chromium has drawn a frame at that size. The scene-graph node
+crops the last frame's texture by the item's current size, so for those
+frames it shows pixels the frame never drew:
+
+- The output device advertises supports_viewporter, so viz pads the
+  output buffer to a multiple of 256 px while the view grows and draws
+  the frame into its top-left part only. The rows below hold older
+  frames' pixels, and the view shows them as duplicated content.
+- Once the buffer is the exact size again, a crop larger than the
+  texture runs past its edge, and the last row is stretched into
+  streaks or a solid band.
+
+Chromium itself never shows either: viz draws a frame that doesn't
+cover its view unscaled, clipped to what it drew, and fills the
+uncovered gutter with the page's background color.
+
+Do the same. The output device records the size of the viewport each
+frame was drawn to (viz::OutputSurfaceFrame::size) with the buffer it
+was drawn into, and the compositor reports it for the frame on screen
+as drawnSize(). The node shows the frame at that size, anchored
+top-left and clipped to the item, and two rectangle nodes fill the rest
+of the item with the view's background color until a frame at the new
+size arrives. A shortfall under one DIP is the rounding of the size
+Chromium is given, not growth, and stays covered as before. A frame
+that covers the item, and so a settled view or a shrinking one, is
+shown as before, with no extra nodes.
+
+The padding itself stays: it lets the buffers be reused during a
+resize, and the crop is needed for an exact buffer anyway.
+
+SPDX-FileCopyrightText: 2026 Timedomain Inc.
+SPDX-License-Identifier: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+(the license of the qtwebengine files this patch modifies)
+---
+ src/core/compositor/compositor.cpp            |  5 ++
+ src/core/compositor/compositor.h              |  5 ++
+ .../compositor/native_skia_output_device.cpp  | 15 +++++
+ .../compositor/native_skia_output_device.h    |  4 ++
+ ...nder_widget_host_view_qt_delegate_item.cpp | 56 ++++++++++++++++++-
+ 5 files changed, 83 insertions(+), 2 deletions(-)
+
+diff --git a/src/core/compositor/compositor.cpp b/src/core/compositor/compositor.cpp
+index 01a45aa..8463df6 100644
+--- a/src/core/compositor/compositor.cpp
++++ b/src/core/compositor/compositor.cpp
+@@ -179,6 +179,11 @@ void Compositor::releaseTexture()
+ {
+ }
+ 
++QSize Compositor::drawnSize()
++{
++    return size();
++}
++
+ QSGTexture *Compositor::texture(QQuickWindow *, uint32_t textureOptions)
+ {
+     Q_UNREACHABLE_RETURN(nullptr);
+diff --git a/src/core/compositor/compositor.h b/src/core/compositor/compositor.h
+index 39e2479..162b77b 100644
+--- a/src/core/compositor/compositor.h
++++ b/src/core/compositor/compositor.h
+@@ -118,6 +118,11 @@ public:
+     // Size of frame in pixels.
+     virtual QSize size() = 0;
+ 
++    // Size in pixels of the part of the frame that was drawn, anchored
++    // top-left. While a view grows, the frame can be larger than this,
++    // and the rest of it holds pixels from older frames.
++    virtual QSize drawnSize();
++
+     // Whether frame needs an alpha channel.
+     virtual bool requiresAlphaChannel() = 0;
+ 
+diff --git a/src/core/compositor/native_skia_output_device.cpp b/src/core/compositor/native_skia_output_device.cpp
+index 2377621..7a617f9 100644
+--- a/src/core/compositor/native_skia_output_device.cpp
++++ b/src/core/compositor/native_skia_output_device.cpp
+@@ -121,9 +121,13 @@ void NativeSkiaOutputDevice::Present(const std::optional<gfx::Rect> &update_rect
+     DCHECK(m_backBuffer);
+ 
+     StartSwapBuffers(std::move(feedback));
++    // With supports_viewporter, the buffer is padded while the view grows and
++    // the frame is drawn only to its top-left part, the viewport.
++    const gfx::Size drawnSize = frame.size;
+     m_frame = std::move(frame);
+     {
+         QMutexLocker locker(&m_mutex);
++        m_backBuffer->setDrawnSize(drawnSize);
+         m_backBuffer->createFence();
+         m_gpuTaskRunner = base::SingleThreadTaskRunner::GetCurrentDefault();
+         std::swap(m_middleBuffer, m_backBuffer);
+@@ -217,6 +221,17 @@ QSize NativeSkiaOutputDevice::size()
+     return m_frontBuffer ? toQt(m_frontBuffer->shape().imageInfo.dimensions()) : QSize();
+ }
+ 
++QSize NativeSkiaOutputDevice::drawnSize()
++{
++    if (!m_frontBuffer)
++        return QSize();
++    const QSize bufferSize = size();
++    const gfx::Size &drawnSize = m_frontBuffer->drawnSize();
++    if (drawnSize.IsEmpty())
++        return bufferSize;
++    return toQt(drawnSize).boundedTo(bufferSize);
++}
++
+ bool NativeSkiaOutputDevice::requiresAlphaChannel()
+ {
+     return m_requiresAlpha;
+diff --git a/src/core/compositor/native_skia_output_device.h b/src/core/compositor/native_skia_output_device.h
+index a316d2b..57abc46 100644
+--- a/src/core/compositor/native_skia_output_device.h
++++ b/src/core/compositor/native_skia_output_device.h
+@@ -77,6 +77,7 @@ public:
+     void releaseResources() override;
+     bool textureIsFlipped() override;
+     QSize size() override;
++    QSize drawnSize() override;
+     bool requiresAlphaChannel() override;
+     float devicePixelRatio() override;
+ 
+@@ -124,6 +125,8 @@ protected:
+ #endif
+ 
+         const Shape &shape() const { return m_shape; }
++        const gfx::Size &drawnSize() const { return m_drawnSize; }
++        void setDrawnSize(const gfx::Size &size) { m_drawnSize = size; }
+         viz::SharedImageFormat sharedImageFormat() const { return m_skiaRepresentation->format(); }
+ 
+         std::function<void()> textureCleanupCallback;
+@@ -133,6 +136,7 @@ protected:
+ 
+         NativeSkiaOutputDevice *m_parent;
+         Shape m_shape;
++        gfx::Size m_drawnSize;
+         uint64_t m_estimatedSize = 0; // FIXME: estimate size
+         std::unique_ptr<gfx::GpuFence> m_acquireFence;
+         std::unique_ptr<gl::GLFence> m_fence;
+diff --git a/src/core/render_widget_host_view_qt_delegate_item.cpp b/src/core/render_widget_host_view_qt_delegate_item.cpp
+index 085bfa1..d3a8481 100644
+--- a/src/core/render_widget_host_view_qt_delegate_item.cpp
++++ b/src/core/render_widget_host_view_qt_delegate_item.cpp
+@@ -12,6 +12,7 @@
+ #include <QtGui/qguiapplication.h>
+ #include <QtGui/qwindow.h>
+ #include <QtQuick/qsgimagenode.h>
++#include <QtQuick/qsgrectanglenode.h>
+ #include <rhi/qrhi.h>
+ 
+ #if QT_CONFIG(accessibility)
+@@ -22,6 +23,35 @@ using namespace Qt::StringLiterals;
+ 
+ namespace QtWebEngineCore {
+ 
++// Fills the part of the item that the frame, anchored top-left, doesn't cover
++// (the gutter), with two rectangle nodes under the image node: a strip right
++// of the frame, the item's full height, and a strip below it.
++static void updateGutter(QSGNode *node, QQuickWindow *win, const QSizeF &itemSize,
++                         const QSizeF &frameSize, const QColor &color)
++{
++    const QRectF right(frameSize.width(), 0, itemSize.width() - frameSize.width(),
++                       itemSize.height());
++    const QRectF bottom(0, frameSize.height(), frameSize.width(),
++                        itemSize.height() - frameSize.height());
++    if ((right.isEmpty() && bottom.isEmpty()) || color.alpha() == 0) {
++        while (QSGNode *child = node->firstChild()) {
++            node->removeChildNode(child);
++            delete child;
++        }
++        return;
++    }
++    if (!node->firstChild()) {
++        node->appendChildNode(win->createRectangleNode());
++        node->appendChildNode(win->createRectangleNode());
++    }
++    auto *rightNode = static_cast<QSGRectangleNode *>(node->firstChild());
++    auto *bottomNode = static_cast<QSGRectangleNode *>(node->lastChild());
++    rightNode->setRect(right.isEmpty() ? QRectF() : right);
++    rightNode->setColor(color);
++    bottomNode->setRect(bottom.isEmpty() ? QRectF() : bottom);
++    bottomNode->setColor(color);
++}
++
+ RenderWidgetHostViewQtDelegateItem::RenderWidgetHostViewQtDelegateItem(RenderWidgetHostViewQtDelegateClient *client, bool isPopup)
+     : m_client(client)
+     , m_isPopup(isPopup)
+@@ -474,12 +504,34 @@ QSGNode *RenderWidgetHostViewQtDelegateItem::updatePaintNode(QSGNode *oldNode, U
+ 
+     comp->swapFrame();
+ 
++    // Show the frame unscaled at the size it was drawn, anchored top-left and
++    // clipped to the item, as Chromium shows a fallback surface. While the item
++    // grows, the frame covers only part of it until Chromium draws one at the
++    // new size, and the rest (the gutter) is filled with the background color.
++    // Cropping the texture by the item's size instead would show what the frame
++    // never drew: older frames' pixels in a buffer Chromium pads while a view
++    // grows, or the last row stretched past the texture's edge. A shortfall
++    // under one DIP is the rounding of the size Chromium is given, not growth.
++    const QSizeF itemSize = size();
++    const qreal dpr = comp->devicePixelRatio();
++    const QSizeF drawnSize = QSizeF(comp->drawnSize()) / dpr;
++    QSizeF frameSize = itemSize;
++    if (!drawnSize.isEmpty()) {
++        if (itemSize.width() - drawnSize.width() >= 1)
++            frameSize.setWidth(drawnSize.width());
++        if (itemSize.height() - drawnSize.height() >= 1)
++            frameSize.setHeight(drawnSize.height());
++    }
++
+     // The size of the node inside the shader graph
+-    node->setRect(QRectF(QPointF(0, 0), size()));
++    node->setRect(QRectF(QPointF(0, 0), frameSize));
+ 
+     // The crop of the received texture we're actually interested in. Chromium can pass
+     // a larger texture during resizes and only draw to a portion of it
+-    node->setSourceRect(QRectF(QPointF(0, 0), size() * comp->devicePixelRatio()));
++    node->setSourceRect(QRectF(QPointF(0, 0), frameSize * dpr));
++
++    updateGutter(node, win, itemSize, frameSize,
++                 m_clearColor.isValid() ? m_clearColor : QColor(Qt::white));
+ 
+     QQuickWindow::CreateTextureOptions texOpts;
+     if (comp->requiresAlphaChannel() || m_clearColor.alpha() < 255)
+-- 
+2.56.0
+

@@ -16,6 +16,8 @@ The Qt that [ACE Studio](https://acestudio.ai) ships, as a patch series on top o
 | qtbase | `0003-Cocoa-apply-Qt-NoTitleBarBackgroundHint-…` | On Intel Macs, a window that asks for a title bar without a background gets one without it, as on Apple silicon. |
 | qtbase | `0004-rhi-d3d-Keep-adapter-refcounts-when-…` | On Windows, closing a window after a screen lock or monitor wake no longer stops other windows from repainting. |
 | qtbase | `0005-rhi-d3d-Do-not-lose-update-requests-…` | On Windows, a window keeps repainting when its display is replaced. |
+| qtbase | `0006-Guard-COLRv1-paint-graph-traversal-…` | Fixes CVE-2026-124650: a crafted color font can no longer overflow the stack. |
+| qtbase | `0007-tst_http2-add-test-…`, `0008-QHttpNetworkConnectionChannel-set-switchedToHttp2-…` | Fixes CVE-2026-134946: a reply deleted after an HTTP/2 reconnect is no longer used after it is freed. |
 | qtdeclarative | `0001-QQmlJSImporter-don-t-pass-a-reference-…` | Fixes an intermittent `qmlcachegen` crash. |
 | qtdeclarative | `0002-QQuickPopupWindow-close-the-whole-menu-chain-…` | Pressing the title of an open menu bar menu closes it again. |
 | qtdeclarative | `0003-QQuickItem-a-pointer-event-reaches-an-item-…` | An item that lies outside its parent takes pointer events, however it came to lie there. |

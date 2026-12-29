@@ -1,0 +1,55 @@
+From 02ae9df8bb08d76c70ffa2f70b0d68d653a5e332 Mon Sep 17 00:00:00 2001
+From: shine5402 <14089306+shine5402@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 13:40:26 +0800
+Subject: [PATCH] Synchronize a web view's visual properties once per resize
+ step
+
+RenderWidgetHostViewQtDelegateClient::visualPropertiesChanged()
+synchronized visual properties in two independent branches: once when
+the view's or window's rect changed, and once more when the view's size
+or the screen info changed. A size change is a rect change too, so every
+resize step synchronized twice: two LocalSurfaceIds for the renderer and
+two for the view's ui::Compositor, two SetScaleAndSize calls, two
+EmbedSurface calls and two SynchronizeVisualProperties messages, all on
+the main thread. The first surface id is superseded before anything can
+draw it, so the renderer may produce a frame for a surface the view no
+longer embeds.
+
+Synchronize once when either holds, and keep sending the screen rects
+exactly when a rect changed, as Chromium's own views do one
+synchronization per bounds change (RenderWidgetHostViewAura::
+InternalSetBounds). The events that synchronize are unchanged: a move
+that keeps the size still synchronizes once, as before.
+
+SPDX-FileCopyrightText: 2026 Timedomain Inc.
+SPDX-License-Identifier: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+(the license of the qtwebengine files this patch modifies)
+---
+ src/core/render_widget_host_view_qt_delegate_client.cpp | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/src/core/render_widget_host_view_qt_delegate_client.cpp b/src/core/render_widget_host_view_qt_delegate_client.cpp
+index 0c0c588..5b358fa 100644
+--- a/src/core/render_widget_host_view_qt_delegate_client.cpp
++++ b/src/core/render_widget_host_view_qt_delegate_client.cpp
+@@ -222,12 +222,13 @@ void RenderWidgetHostViewQtDelegateClient::visualPropertiesChanged()
+ 
+     bool screenInfoChanged = m_rwhv->updateScreenInfo();
+ 
+-    if (m_viewRectInDips != oldViewRect || m_windowRectInDips != oldWindowRect) {
++    const bool rectChanged =
++            m_viewRectInDips != oldViewRect || m_windowRectInDips != oldWindowRect;
++    if (rectChanged)
+         m_rwhv->host()->SendScreenRects();
+-        m_rwhv->synchronizeVisualProperties(std::nullopt);
+-    }
+ 
+-    if (m_viewRectInDips.size() != oldViewRect.size() || screenInfoChanged)
++    // A size change is a rect change too: synchronize once for both.
++    if (rectChanged || screenInfoChanged)
+         m_rwhv->synchronizeVisualProperties(std::nullopt);
+ }
+ 
+-- 
+2.56.0
+
